@@ -33,6 +33,9 @@ public sealed record CaptureOptions
     /// <summary>Added to the window's own flags.</summary>
     public ImGuiWindowFlags WindowFlags { get; init; } = ImGuiWindowFlags.None;
 
+    /// <summary>Whether the title bar has a close button.</summary>
+    public bool ShowCloseButton { get; init; } = true;
+
     public Vector4 BackdropColor { get; init; } = new(0.11f, 0.13f, 0.17f, 1.0f);
 
     /// <summary>

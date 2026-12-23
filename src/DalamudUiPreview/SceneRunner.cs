@@ -6,7 +6,7 @@ namespace DalamudUiPreview;
 
 /// <summary>
 /// The command-line entry point of a preview project: register scenes, then <c>return runner.Run(args);</c>.
-/// Exit codes: 0 rendered cleanly, 1 rendered but ImGui assertions failed, 2 bad arguments or no matching scenes.
+/// Exit codes: 0 rendered cleanly, 1 some scenes hit ImGui assertions or threw, 2 bad arguments or no matching scenes.
 /// </summary>
 public sealed class SceneRunner
 {
@@ -119,9 +119,22 @@ public sealed class SceneRunner
         foreach (var scene in selected)
         {
             var fileName = FileNameFor(scene.Name);
-            var result = scene.Render(session, Path.Combine(outDir, fileName));
+            var outPath = Path.Combine(outDir, fileName);
+            File.Delete(outPath);
+            CaptureResult result;
+            try
+            {
+                result = scene.Render(session, outPath);
+                Console.WriteLine($"Rendered {fileName} ({result.CanvasWidth}x{result.CanvasHeight})");
+            }
+            catch (Exception ex)
+            {
+                // One broken scene shouldn't cost the rest of the run its renders.
+                result = new CaptureResult(scene.Name, scene.Title, outPath, 0, 0, 0, 0, scene.Notes) { Error = ex.ToString() };
+                Console.Error.WriteLine($"Scene {scene.Name} threw: {ex}");
+            }
+
             results.Add((result, scene.Group));
-            Console.WriteLine($"Rendered {fileName} ({result.CanvasWidth}x{result.CanvasHeight})");
             foreach (var assertion in result.Assertions)
                 Console.Error.WriteLine($"  ImGui assertion failed in {scene.Name}: {assertion}");
         }
@@ -132,10 +145,10 @@ public sealed class SceneRunner
         if (writeGallery)
             WriteGallery(outDir, session.RendererInfo, results);
 
-        var failed = results.Count(r => r.Result.Assertions.Count > 0);
+        var failed = results.Count(r => r.Result.Failed);
         if (failed > 0)
         {
-            Console.Error.WriteLine($"{failed} scene(s) hit ImGui assertions; see above or manifest.json.");
+            Console.Error.WriteLine($"{failed} scene(s) hit ImGui assertions or threw; see above or manifest.json.");
             return 1;
         }
 
@@ -158,7 +171,7 @@ public sealed class SceneRunner
         writer.WriteLine("  --no-gallery          Skip generating gallery.html");
         writer.WriteLine("  --no-manifest         Skip generating manifest.json");
         writer.WriteLine("  --help, -h            Show this help");
-        writer.WriteLine("Exit codes: 0 clean, 1 ImGui assertions failed, 2 bad arguments or no matching scenes.");
+        writer.WriteLine("Exit codes: 0 clean, 1 a scene hit ImGui assertions or threw, 2 bad arguments or no matching scenes.");
     }
 
     private static void WriteManifest(
@@ -189,6 +202,7 @@ public sealed class SceneRunner
                 canvasHeight = r.Result.CanvasHeight,
                 notes = r.Result.Notes,
                 assertions = r.Result.Assertions.Select(a => a.ToString()),
+                error = r.Result.Error,
             }),
         };
 
@@ -214,14 +228,17 @@ public sealed class SceneRunner
             sb.AppendLine($"<div class='title'>{WebUtility.HtmlEncode(res.SceneName)}</div>");
             var meta = $"{res.WindowWidth}×{res.WindowHeight}" + (string.IsNullOrWhiteSpace(res.Notes) ? "" : $" — {res.Notes}");
             sb.AppendLine($"<div class='meta'>{WebUtility.HtmlEncode(meta)}</div>");
-            if (res.Assertions.Count > 0)
+            if (res.Failed)
             {
                 sb.AppendLine("<ul class='asserts'>");
                 foreach (var assertion in res.Assertions)
                     sb.AppendLine($"<li>ImGui assertion: {WebUtility.HtmlEncode(assertion.ToString())}</li>");
+                if (res.Error is not null)
+                    sb.AppendLine($"<li>Threw: {WebUtility.HtmlEncode(res.Error.Split('\n')[0])}</li>");
                 sb.AppendLine("</ul>");
             }
-            sb.AppendLine($"<a href='{Uri.EscapeDataString(file)}' target='_blank'><img src='{Uri.EscapeDataString(file)}' alt='{WebUtility.HtmlEncode(res.SceneName)}'/></a>");
+            if (File.Exists(res.OutputPath))
+                sb.AppendLine($"<a href='{Uri.EscapeDataString(file)}' target='_blank'><img src='{Uri.EscapeDataString(file)}' alt='{WebUtility.HtmlEncode(res.SceneName)}'/></a>");
             sb.AppendLine("</div>");
         }
         sb.AppendLine("</div></body></html>");

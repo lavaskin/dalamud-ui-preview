@@ -48,6 +48,31 @@ public sealed class WindowHostingTests
         Assert.Empty(result.Assertions);
     }
 
+    private sealed class ConditionalWindow(bool drawConditions) : Window("Conditional")
+    {
+        public int Updates { get; private set; }
+        public int Draws { get; private set; }
+
+        public override void Update() => Updates++;
+        public override bool DrawConditions() => drawConditions;
+        public override void Draw() => Draws++;
+    }
+
+    [Theory]
+    [InlineData(true, 3)]
+    [InlineData(false, 0)]
+    public void CaptureWindow_CallsUpdateEveryFrameAndHonoursDrawConditions(bool drawConditions, int expectedDraws)
+    {
+        using var dir = new TempDir();
+        using var session = new PreviewSession();
+        var window = new ConditionalWindow(drawConditions);
+
+        session.CaptureWindow("conditional", window, dir.File("conditional.png"), new CaptureOptions { Width = 200, Height = 100, Frames = 3 });
+
+        Assert.Equal(3, window.Updates);
+        Assert.Equal(expectedDraws, window.Draws);
+    }
+
     [Fact]
     public void CaptureWindow_ClampsToSizeConstraints()
     {

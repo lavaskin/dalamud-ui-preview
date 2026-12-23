@@ -182,9 +182,11 @@ namespace DalamudUiPreview.Shims
         }
 
         /// <summary>
-        /// Captures a Dalamud window the way Dalamud draws it: PreDraw before ImGui.Begin, the
-        /// window's own flags, size constraints and background alpha, Draw only while Begin
-        /// returns true, and PostDraw after ImGui.End. The capture size comes from
+        /// Captures a Dalamud window the way Dalamud draws it: PreOpenCheck and OnOpen once;
+        /// then each frame Update, DrawConditions, PreDraw before ImGui.Begin, the window's own
+        /// flags, close button, collapsed state, size constraints and background alpha, Draw
+        /// only while Begin returns true, and PostDraw after ImGui.End. Position is the
+        /// preview's: the window always sits at the capture's padding. The capture size comes from
         /// <paramref name="options"/>, or the window's Size when none is given, clamped to the
         /// window's size constraints.
         /// </summary>
@@ -197,6 +199,7 @@ namespace DalamudUiPreview.Shims
             string? notes = null)
         {
             session.BindDalamudFonts();
+            window.PreOpenCheck();
             window.IsOpen = true;
             window.OnOpen();
 
@@ -219,8 +222,13 @@ namespace DalamudUiPreview.Shims
                 }
             }
 
-            opts = opts with { WindowFlags = opts.WindowFlags | window.Flags };
+            opts = opts with
+            {
+                WindowFlags = opts.WindowFlags | window.Flags,
+                ShowCloseButton = opts.ShowCloseButton && window.ShowCloseButton,
+            };
 
+            var warnedHidden = false;
             return session.Capture(
                 sceneName,
                 window.WindowName,
@@ -231,9 +239,21 @@ namespace DalamudUiPreview.Shims
                 beforeBegin: () =>
                 {
                     window.PreDraw();
+                    if (window.Collapsed.HasValue)
+                        ImGui.SetNextWindowCollapsed(window.Collapsed.Value, window.CollapsedCondition);
                     WindowHosting.ApplyConstraintsAndBgAlpha(window);
                 },
-                afterEnd: window.PostDraw);
+                afterEnd: window.PostDraw,
+                shouldDraw: () =>
+                {
+                    window.Update();
+                    if (window.DrawConditions())
+                        return true;
+                    if (!warnedHidden)
+                        Console.Error.WriteLine($"[dalamud-ui-preview] {sceneName}: {window.WindowName}'s DrawConditions() returned false, so it isn't drawn, as in game.");
+                    warnedHidden = true;
+                    return false;
+                });
         }
 
         public static SceneRunner AddWindow(

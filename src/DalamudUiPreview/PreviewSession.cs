@@ -82,6 +82,7 @@ public sealed unsafe class PreviewSession : IDisposable
     /// <summary>Renders one ImGui window, drawn by <paramref name="drawContent"/>, at the size in <paramref name="options"/>.</summary>
     /// <param name="beforeBegin">Runs before ImGui.Begin each frame, like a Dalamud window's PreDraw.</param>
     /// <param name="afterEnd">Runs after ImGui.End each frame, like a Dalamud window's PostDraw.</param>
+    /// <param name="shouldDraw">Checked first each frame; when it returns false the window isn't drawn that frame.</param>
     public CaptureResult Capture(
         string sceneName,
         string windowTitle,
@@ -90,7 +91,8 @@ public sealed unsafe class PreviewSession : IDisposable
         CaptureOptions? options = null,
         string? notes = null,
         Action? beforeBegin = null,
-        Action? afterEnd = null)
+        Action? afterEnd = null,
+        Func<bool>? shouldDraw = null)
     {
         options ??= new CaptureOptions();
         var canvasW = options.Width + options.Padding * 2;
@@ -99,11 +101,16 @@ public sealed unsafe class PreviewSession : IDisposable
         var assertions = CaptureRaw(
             () =>
             {
+                if (shouldDraw?.Invoke() == false)
+                    return;
                 beforeBegin?.Invoke();
                 ImGui.SetNextWindowPos(new Vector2(options.Padding, options.Padding), ImGuiCond.Always);
                 ImGui.SetNextWindowSize(new Vector2(options.Width, options.Height), ImGuiCond.Always);
                 var open = true;
-                if (ImGui.Begin(windowTitle, ref open, options.WindowFlags))
+                var visible = options.ShowCloseButton
+                    ? ImGui.Begin(windowTitle, ref open, options.WindowFlags)
+                    : ImGui.Begin(windowTitle, options.WindowFlags);
+                if (visible)
                     drawContent();
                 ImGui.End();
                 afterEnd?.Invoke();
@@ -304,18 +311,15 @@ public sealed unsafe class PreviewSession : IDisposable
         if (Directory.Exists(devUiRes))
             return devUiRes;
 
+        // Otherwise the most recently updated version folder.
         var assetsRoot = Path.Combine(home, ".xlcore", "dalamudAssets");
-        if (Directory.Exists(assetsRoot))
-        {
-            foreach (var dir in Directory.GetDirectories(assetsRoot))
-            {
-                var probe = Path.Combine(dir, "UIRes");
-                if (Directory.Exists(probe))
-                    return probe;
-            }
-        }
-
-        return null;
+        if (!Directory.Exists(assetsRoot))
+            return null;
+        return new DirectoryInfo(assetsRoot).GetDirectories()
+            .Select(d => new DirectoryInfo(Path.Combine(d.FullName, "UIRes")))
+            .Where(d => d.Exists)
+            .OrderByDescending(d => d.LastWriteTimeUtc)
+            .FirstOrDefault()?.FullName;
     }
 
     public void Dispose()

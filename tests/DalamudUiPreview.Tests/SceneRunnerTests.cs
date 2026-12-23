@@ -64,6 +64,26 @@ public sealed class SceneRunnerTests
         Assert.Equal(0, scenes[1].GetProperty("assertions").GetArrayLength());
     }
 
+    [Fact]
+    public void Run_KeepsGoingWhenASceneThrows()
+    {
+        using var dir = new TempDir();
+        var runner = new SceneRunner()
+            .Add("broken", "Broken", () => throw new InvalidOperationException("fake service missing"))
+            .Add("after", "After", () => ImGui.TextUnformatted("fine"));
+
+        var exitCode = runner.Run(["--out", dir.Path]);
+
+        Assert.Equal(1, exitCode);
+        Assert.False(File.Exists(dir.File("broken.png")));
+        Assert.True(File.Exists(dir.File("after.png")));
+        using var doc = JsonDocument.Parse(File.ReadAllText(dir.File("manifest.json")));
+        var scenes = doc.RootElement.GetProperty("scenes");
+        Assert.Contains("fake service missing", scenes[0].GetProperty("error").GetString());
+        Assert.Equal(JsonValueKind.Null, scenes[1].GetProperty("error").ValueKind);
+        Assert.Equal(0, scenes[1].GetProperty("assertions").GetArrayLength());
+    }
+
     [Theory]
     [InlineData("--scnee", "foo")]
     [InlineData("--out")]
