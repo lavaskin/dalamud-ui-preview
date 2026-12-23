@@ -5,11 +5,37 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <NoWarn>CA1416</NoWarn>
+    <LangVersion>preview</LangVersion>
+    <DalamudSourceDir>$(MSBuildThisFileDirectory)../../.cache/dalamud</DalamudSourceDir>
+    <DalamudInterfaceSource>$(DalamudSourceDir)/Dalamud/Interface</DalamudInterfaceSource>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="../DalamudUiPreview/DalamudUiPreview.csproj" />
   </ItemGroup>
+
+  <!--
+    Dalamud's own source for the UI helpers that don't need the game: ImRaii, ImGuiComponents,
+    FontAwesomeIcon, ImGuiColors and a couple of windowing types. scripts/setup.sh checks it out
+    at the commit the Dalamud in DALAMUD_HOME was built from, so these match it exactly.
+    The ImPlot scopes are left out because the preview doesn't build cimplot.
+  -->
+  <ItemGroup>
+    <DalamudSource Include="$(DalamudInterfaceSource)/Utility/Raii/ImGui.cs" />
+    <DalamudSource Include="$(DalamudInterfaceSource)/Utility/Raii/Disposables/*.cs" Exclude="$(DalamudInterfaceSource)/Utility/Raii/Disposables/Plot*.cs" />
+    <DalamudSource Include="$(DalamudInterfaceSource)/Utility/Rectangle.cs" />
+    <DalamudSource Include="$(DalamudInterfaceSource)/Utility/LineEvaluator.cs" />
+    <DalamudSource Include="$(DalamudInterfaceSource)/Components/*.cs" Exclude="$(DalamudInterfaceSource)/Components/ImGuiComponents.Test.cs" />
+    <DalamudSource Include="$(DalamudInterfaceSource)/FontAwesome/*.cs" />
+    <DalamudSource Include="$(DalamudInterfaceSource)/Colors/ImGuiColors.cs" />
+    <DalamudSource Include="$(DalamudInterfaceSource)/Windowing/WindowSizeConstraints.cs" />
+    <DalamudSource Include="$(DalamudInterfaceSource)/Windowing/TitleBarButton.cs" />
+    <Compile Include="@(DalamudSource)" Link="Dalamud/%(RecursiveDir)%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <Target Name="CheckDalamudSource" BeforeTargets="CoreCompile">
+    <Error Condition="!Exists('$(DalamudInterfaceSource)/Utility/Raii/ImGui.cs')"
+           Text="Dalamud's source isn't checked out in $(DalamudSourceDir). Run ./scripts/setup.sh first." />
+  </Target>
 
 </Project>
