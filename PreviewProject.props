@@ -1,0 +1,21 @@
+<Project>
+  <!--
+    Everything a plugin's preview project needs. Import it from the preview's .csproj:
+
+      <Import Project="path/to/dalamud-ui-preview/PreviewProject.props" />
+
+    It references Dalamud's ImGui bindings from DALAMUD_HOME and the two preview projects,
+    and lets the preview run on newer .NET runtimes than the one it targets.
+  -->
+  <Import Project="$(MSBuildThisFileDirectory)src/DalamudUiPreview/DalamudUiPreview.props"
+          Condition="'$(DalamudUiPreviewPropsImported)' != 'true'" />
+
+  <PropertyGroup>
+    <RollForward Condition="'$(RollForward)' == ''">Major</RollForward>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="$(MSBuildThisFileDirectory)src/DalamudUiPreview/DalamudUiPreview.csproj" />
+    <ProjectReference Include="$(MSBuildThisFileDirectory)src/DalamudUiPreview.Shims/DalamudUiPreview.Shims.csproj" />
+  </ItemGroup>
+</Project>

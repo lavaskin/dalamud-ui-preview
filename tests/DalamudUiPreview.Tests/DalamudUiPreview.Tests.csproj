@@ -1,12 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
+  <Import Project="../../PreviewProject.props" />
+
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <RollForward>Major</RollForward>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
-    <NoWarn>CA1416</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
@@ -15,9 +15,9 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.1" />
   </ItemGroup>
 
+  <!-- The real Dalamud.dll, loaded by reflection to check the hand-copied parts against it. -->
   <ItemGroup>
-    <ProjectReference Include="../../src/DalamudUiPreview/DalamudUiPreview.csproj" />
-    <ProjectReference Include="../../src/DalamudUiPreview.Shims/DalamudUiPreview.Shims.csproj" />
+    <None Include="$(DalamudHome)/Dalamud.dll" Link="dalamud/Dalamud.dll" CopyToOutputDirectory="PreserveNewest" Condition="Exists('$(DalamudHome)/Dalamud.dll')" />
   </ItemGroup>
 
 </Project>

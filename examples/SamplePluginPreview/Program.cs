@@ -1,6 +1,6 @@
 using DalamudUiPreview;
 using DalamudUiPreview.Shims;
-using SamplePluginPreview;
+using SamplePlugin.Windows;
 
 var sampleEntries = new List<DutyEntry>
 {

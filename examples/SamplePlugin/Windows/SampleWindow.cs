@@ -6,7 +6,7 @@ using Dalamud.Interface.Components;
 using Dalamud.Interface.Utility.Raii;
 using Dalamud.Interface.Windowing;
 
-namespace SamplePluginPreview;
+namespace SamplePlugin.Windows;
 
 public sealed record DutyEntry(string Duty, string Job, string Time, string Status, bool IsError = false);
 
@@ -117,6 +117,7 @@ public sealed class SamplePluginWindow : Window
             ImGuiComponents.IconButton(
                 "del",
                 FontAwesomeIcon.Trash,
+                defaultColor: null,
                 hoveredColor: new Vector4(0.75f, 0.22f, 0.22f, 0.85f),
                 activeColor: new Vector4(0.88f, 0.25f, 0.25f, 1.0f));
         }
