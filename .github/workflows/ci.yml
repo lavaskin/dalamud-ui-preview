@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    env:
+      DALAMUD_HOME: ${{ github.workspace }}/.dalamud
+      LIBGL_ALWAYS_SOFTWARE: "1"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install native OpenGL/EGL dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            g++ \
+            pkg-config \
+            libepoxy-dev \
+            libegl-dev \
+            libgl1-mesa-dri \
+            fonts-noto-core
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Download Dalamud assemblies
+        run: |
+          mkdir -p "$DALAMUD_HOME"
+          curl -fsSL https://goatcorp.github.io/dalamud-distrib/latest.zip -o /tmp/dalamud.zip
+          unzip -q /tmp/dalamud.zip -d "$DALAMUD_HOME"
+          rm -f /tmp/dalamud.zip
+
+      - name: Build native Linux cimgui.so
+        run: ./scripts/build-native.sh
+
+      - name: Build solution
+        run: dotnet build DalamudUiPreview.slnx -c Release
+
+      - name: Run headless rendering tests
+        run: dotnet test tests/DalamudUiPreview.Tests/DalamudUiPreview.Tests.csproj -c Release --no-build
+
+      - name: Render sample plugin scenes
+        run: dotnet run --project examples/SamplePluginPreview/SamplePluginPreview.csproj -c Release -- --out renders
+
+      - name: Upload sample renders
+        uses: actions/upload-artifact@v4
+        with:
+          name: sample-plugin-renders
+          path: renders/

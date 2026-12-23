@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="src/DalamudUiPreview/DalamudUiPreview.csproj" />
+  <Project Path="src/DalamudUiPreview.Shims/DalamudUiPreview.Shims.csproj" />
+  <Project Path="examples/SamplePluginPreview/SamplePluginPreview.csproj" />
+  <Project Path="tests/DalamudUiPreview.Tests/DalamudUiPreview.Tests.csproj" />
+</Solution>

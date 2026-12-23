@@ -1,0 +1,15 @@
+<Project>
+  <PropertyGroup>
+    <DalamudHome Condition="'$(DalamudHome)' == '' and '$(DALAMUD_HOME)' != ''">$(DALAMUD_HOME)</DalamudHome>
+    <DalamudHome Condition="'$(DalamudHome)' == ''">$(HOME)/.xlcore/dalamud/Hooks/dev</DalamudHome>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Reference Include="Dalamud.Bindings.ImGui">
+      <HintPath>$(DalamudHome)/Dalamud.Bindings.ImGui.dll</HintPath>
+    </Reference>
+    <Reference Include="HexaGen.Runtime">
+      <HintPath>$(DalamudHome)/HexaGen.Runtime.dll</HintPath>
+    </Reference>
+  </ItemGroup>
+</Project>
