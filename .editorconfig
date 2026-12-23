@@ -1,0 +1,6 @@
+root = true
+
+# Dalamud source checked out by scripts/setup.sh: compiled as-is, not ours to lint.
+[.cache/dalamud/**.cs]
+generated_code = true
+dotnet_diagnostic.CS8669.severity = none

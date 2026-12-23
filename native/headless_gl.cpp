@@ -1,3 +1,15 @@
+// Headless OpenGL bridge for Dalamud's cimgui build.
+//
+// Dalamud ships cimgui only as a Windows DLL driven by its DX11 backend. This file plus
+// gc-cimgui's own sources become a Linux cimgui.so that exports everything
+// Dalamud.Bindings.ImGui expects, and adds the preview_* functions below, which render
+// ImGui draw data into an offscreen framebuffer through EGL and OpenGL 3.3 Core.
+//
+// The GL state is process-wide: one EGL context and one framebuffer, created by
+// preview_init. ImGui contexts come and go on top of it: every capture creates its own
+// context, attaches the OpenGL3 backend to it with preview_attach_context, and detaches
+// before destroying it.
+
 #include <epoxy/gl.h>
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
@@ -8,34 +20,9 @@
 #include <vector>
 
 #include "imgui.h"
-#include "imgui_internal.h"
+#include "imgui_internal.h" // cimgui.h declares functions taking internal types
 #include "cimgui.h"
 #include "backends/imgui_impl_opengl3.h"
-
-ImGuiAssertCallback g_AssertCallback = nullptr;
-
-CIMGUI_API void igCustom_SetAssertCallback(ImGuiAssertCallback callback)
-{
-    g_AssertCallback = callback;
-}
-
-CIMGUI_API void* igCustom_GetInputTextState()
-{
-    return &GImGui->InputTextState;
-}
-
-CIMGUI_API void igCustom_WindowSetInheritNoInputs(bool inherit)
-{
-    ImGuiWindow* wnd = ImGui::GetCurrentWindow();
-    if (!wnd)
-        return;
-    wnd->InheritNoInputs = inherit;
-}
-
-CIMGUI_API ImGuiWindow* igCustom_FindWindowByName(const char* name)
-{
-    return ImGui::FindWindowByName(name);
-}
 
 namespace {
     EGLDisplay g_eglDisplay = EGL_NO_DISPLAY;
@@ -88,10 +75,14 @@ namespace {
     }
 }
 
-CIMGUI_API int preview_init(int width, int height)
+// Creates the EGL display, OpenGL 3.3 Core context and a placeholder surface. Display
+// order: Mesa's surfaceless platform first when LIBGL_ALWAYS_SOFTWARE=1 (llvmpipe, no
+// GPU needed), then each EGL device (a real GPU), then surfaceless, then the default
+// display.
+CIMGUI_API int preview_init()
 {
     if (g_glInited)
-        return CreateFbo(width, height) ? 0 : -1;
+        return 0;
 
     PFNEGLGETPLATFORMDISPLAYEXTPROC eglGetPlatformDisplayEXT =
         (PFNEGLGETPLATFORMDISPLAYEXTPROC)eglGetProcAddress("eglGetPlatformDisplayEXT");
@@ -169,6 +160,8 @@ CIMGUI_API int preview_init(int width, int height)
         return -5;
     }
 
+    // Everything is drawn into g_fbo; the 16x16 pbuffer only exists because some drivers
+    // refuse to make a context current without a surface.
     const EGLint pbufAttribs[] = { EGL_WIDTH, 16, EGL_HEIGHT, 16, EGL_NONE };
     g_eglSurface = eglCreatePbufferSurface(g_eglDisplay, config, pbufAttribs);
     if (!eglMakeCurrent(g_eglDisplay, g_eglSurface, g_eglSurface, g_eglContext)) {
@@ -176,14 +169,6 @@ CIMGUI_API int preview_init(int width, int height)
             fprintf(stderr, "[dalamud-ui-preview] eglMakeCurrent failed: 0x%x\n", eglGetError());
             return -6;
         }
-    }
-
-    if (!CreateFbo(width, height))
-        return -7;
-
-    if (!ImGui_ImplOpenGL3_Init("#version 330")) {
-        fprintf(stderr, "[dalamud-ui-preview] ImGui_ImplOpenGL3_Init failed\n");
-        return -8;
     }
 
     g_glInited = true;
@@ -196,6 +181,27 @@ CIMGUI_API const char* preview_get_renderer_info()
         return "uninitialized";
     const char* r = (const char*)glGetString(GL_RENDERER);
     return r ? r : "unknown";
+}
+
+// Attaches the OpenGL3 backend to the current ImGui context. Font textures are uploaded
+// lazily by the first preview_begin_frame.
+CIMGUI_API int preview_attach_context()
+{
+    if (!g_glInited)
+        return -1;
+    if (!ImGui_ImplOpenGL3_Init("#version 330")) {
+        fprintf(stderr, "[dalamud-ui-preview] ImGui_ImplOpenGL3_Init failed\n");
+        return -2;
+    }
+    return 0;
+}
+
+// Detaches the OpenGL3 backend from the current ImGui context and frees its GL objects,
+// font textures included. Call before destroying the context.
+CIMGUI_API void preview_detach_context()
+{
+    if (g_glInited && ImGui::GetCurrentContext() && ImGui::GetIO().BackendRendererUserData)
+        ImGui_ImplOpenGL3_Shutdown();
 }
 
 CIMGUI_API int preview_begin_frame(int width, int height)
@@ -215,9 +221,11 @@ CIMGUI_API int preview_begin_frame(int width, int height)
     return 0;
 }
 
-CIMGUI_API int preview_render_to_rgba(unsigned char* outRgba, float bgR, float bgG, float bgB, float bgA)
+// Ends the frame and draws it. With outRgba set, also reads the framebuffer back as
+// top-down RGBA8 (width * height * 4 bytes); pass null on frames whose pixels aren't kept.
+CIMGUI_API int preview_render(unsigned char* outRgba, float bgR, float bgG, float bgB, float bgA)
 {
-    if (!g_glInited || !outRgba)
+    if (!g_glInited)
         return -1;
 
     ImGui::Render();
@@ -228,36 +236,34 @@ CIMGUI_API int preview_render_to_rgba(unsigned char* outRgba, float bgR, float b
     glClear(GL_COLOR_BUFFER_BIT);
 
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
-    glFinish();
 
-    std::vector<unsigned char> raw((size_t)g_width * (size_t)g_height * 4);
-    glPixelStorei(GL_PACK_ALIGNMENT, 1);
-    glReadPixels(0, 0, g_width, g_height, GL_RGBA, GL_UNSIGNED_BYTE, raw.data());
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (outRgba) {
+        glFinish();
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glReadPixels(0, 0, g_width, g_height, GL_RGBA, GL_UNSIGNED_BYTE, outRgba);
 
-    size_t rowBytes = (size_t)g_width * 4;
-    for (int y = 0; y < g_height; ++y) {
-        memcpy(outRgba + (size_t)y * rowBytes, raw.data() + (size_t)(g_height - 1 - y) * rowBytes, rowBytes);
+        // OpenGL reads bottom-up; PNG rows go top-down.
+        size_t rowBytes = (size_t)g_width * 4;
+        std::vector<unsigned char> row(rowBytes);
+        for (int top = 0, bottom = g_height - 1; top < bottom; ++top, --bottom) {
+            unsigned char* a = outRgba + (size_t)top * rowBytes;
+            unsigned char* b = outRgba + (size_t)bottom * rowBytes;
+            memcpy(row.data(), a, rowBytes);
+            memcpy(a, b, rowBytes);
+            memcpy(b, row.data(), rowBytes);
+        }
     }
-    return 0;
-}
 
-CIMGUI_API void preview_rebuild_fonts()
-{
-    if (!g_glInited)
-        return;
-    ImGui_ImplOpenGL3_DestroyFontsTexture();
-    ImGui_ImplOpenGL3_CreateFontsTexture();
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    return 0;
 }
 
 CIMGUI_API void preview_shutdown()
 {
-    if (g_glInited) {
-        ImGui_ImplOpenGL3_Shutdown();
-        g_glInited = false;
-    }
     if (g_colorTex) { glDeleteTextures(1, &g_colorTex); g_colorTex = 0; }
     if (g_fbo) { glDeleteFramebuffers(1, &g_fbo); g_fbo = 0; }
+    g_width = 0;
+    g_height = 0;
     if (g_eglDisplay != EGL_NO_DISPLAY) {
         eglMakeCurrent(g_eglDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
         if (g_eglSurface != EGL_NO_SURFACE) eglDestroySurface(g_eglDisplay, g_eglSurface);
@@ -265,4 +271,7 @@ CIMGUI_API void preview_shutdown()
         eglTerminate(g_eglDisplay);
         g_eglDisplay = EGL_NO_DISPLAY;
     }
+    g_eglSurface = EGL_NO_SURFACE;
+    g_eglContext = EGL_NO_CONTEXT;
+    g_glInited = false;
 }

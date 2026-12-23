@@ -4,6 +4,7 @@ using HexaGen.Runtime;
 
 namespace DalamudUiPreview;
 
+/// <summary>The preview_* exports of native/headless_gl.cpp, plus loading cimgui.so for Dalamud.Bindings.ImGui.</summary>
 internal static unsafe class NativePreview
 {
     private const string Lib = "cimgui";
@@ -17,7 +18,7 @@ internal static unsafe class NativePreview
 
         var soPath = FindNativeLibrary()
             ?? throw new FileNotFoundException(
-                "Could not locate Linux native 'cimgui.so'. Run './scripts/build-native.sh' first or set DALAMUD_UI_PREVIEW_NATIVE.");
+                "Could not locate Linux native 'cimgui.so'. Run './scripts/setup.sh' first or set DALAMUD_UI_PREVIEW_NATIVE.");
 
         _nativeHandle = NativeLibrary.Load(soPath);
         _resolverRegistered = true;
@@ -26,6 +27,7 @@ internal static unsafe class NativePreview
         if (!string.IsNullOrEmpty(dir))
             LibraryLoader.CustomLoadFolders.Add(dir);
 
+        // Dalamud.Bindings.ImGui asks for "cimgui" (cimgui.dll on Windows); point it at the .so.
         NativeLibrary.SetDllImportResolver(typeof(ImGui).Assembly, Resolve);
         NativeLibrary.SetDllImportResolver(typeof(NativePreview).Assembly, Resolve);
     }
@@ -64,20 +66,30 @@ internal static unsafe class NativePreview
     }
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
-    public static extern int preview_init(int width, int height);
+    public static extern int preview_init();
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
     public static extern IntPtr preview_get_renderer_info();
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    public static extern int preview_attach_context();
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void preview_detach_context();
+
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
     public static extern int preview_begin_frame(int width, int height);
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
-    public static extern int preview_render_to_rgba(byte* outRgba, float bgR, float bgG, float bgB, float bgA);
-
-    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
-    public static extern void preview_rebuild_fonts();
+    public static extern int preview_render(byte* outRgba, float bgR, float bgG, float bgB, float bgA);
 
     [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
     public static extern void preview_shutdown();
+
+    /// <summary>
+    /// From gc-cimgui's cimgui_impl.cpp. Dalamud's IM_ASSERT (cimgui_user.h) calls this
+    /// callback when an assertion fails and then carries on; with no callback it does nothing.
+    /// </summary>
+    [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
+    public static extern void igCustom_SetAssertCallback(delegate* unmanaged[Cdecl]<byte*, byte*, int, void> callback);
 }

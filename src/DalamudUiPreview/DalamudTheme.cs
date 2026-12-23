@@ -3,6 +3,11 @@ using Dalamud.Bindings.ImGui;
 
 namespace DalamudUiPreview;
 
+/// <summary>
+/// Dalamud's default style, StyleModelV1.DalamudStandard, copied value for value. Dalamud's
+/// style classes pull in its config and logging, so they can't be compiled here like the
+/// other helpers; DalamudParityTests checks this against the real Dalamud.dll instead.
+/// </summary>
 public static class DalamudTheme
 {
     public static void ApplyStandard()

@@ -1,7 +1,12 @@
 <Project>
+  <!-- References Dalamud's ImGui bindings from DALAMUD_HOME (XIVLauncher.Core's dev Dalamud by default). -->
   <PropertyGroup>
+    <DalamudUiPreviewPropsImported>true</DalamudUiPreviewPropsImported>
     <DalamudHome Condition="'$(DalamudHome)' == '' and '$(DALAMUD_HOME)' != ''">$(DALAMUD_HOME)</DalamudHome>
     <DalamudHome Condition="'$(DalamudHome)' == ''">$(HOME)/.xlcore/dalamud/Hooks/dev</DalamudHome>
+    <!-- Dalamud.Bindings.ImGui is marked Windows-only; here it runs on Linux on purpose. -->
+    <NoWarn>$(NoWarn);CA1416</NoWarn>
+    <DalamudUiPreviewSetupStamp>$(MSBuildThisFileDirectory)../../.cache/dalamud-commit.txt</DalamudUiPreviewSetupStamp>
   </PropertyGroup>
 
   <ItemGroup>
@@ -12,4 +17,18 @@
       <HintPath>$(DalamudHome)/HexaGen.Runtime.dll</HintPath>
     </Reference>
   </ItemGroup>
+
+  <Target Name="CheckDalamudUiPreviewSetup" BeforeTargets="ResolveAssemblyReferences">
+    <Error Condition="!Exists('$(DalamudHome)/Dalamud.Bindings.ImGui.dll')"
+           Text="No Dalamud.Bindings.ImGui.dll in '$(DalamudHome)'. Set DALAMUD_HOME to a Dalamud build (e.g. https://goatcorp.github.io/dalamud-distrib/latest.zip unzipped)." />
+
+    <ReadLinesFromFile Condition="Exists('$(DalamudHome)/commit_hash.txt')" File="$(DalamudHome)/commit_hash.txt">
+      <Output TaskParameter="Lines" PropertyName="_DalamudHomeCommit" />
+    </ReadLinesFromFile>
+    <ReadLinesFromFile Condition="Exists('$(DalamudUiPreviewSetupStamp)')" File="$(DalamudUiPreviewSetupStamp)">
+      <Output TaskParameter="Lines" PropertyName="_DalamudUiPreviewSetupCommit" />
+    </ReadLinesFromFile>
+    <Warning Condition="'$(_DalamudHomeCommit)' != '' and '$(_DalamudUiPreviewSetupCommit)' != '' and '$(_DalamudHomeCommit.Trim())' != '$(_DalamudUiPreviewSetupCommit.Trim())'"
+             Text="Dalamud in '$(DalamudHome)' is at $(_DalamudHomeCommit.Trim()), but dalamud-ui-preview was set up for $(_DalamudUiPreviewSetupCommit.Trim()). Re-run scripts/setup.sh so the native library and shims match it." />
+  </Target>
 </Project>

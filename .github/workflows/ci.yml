@@ -5,12 +5,18 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # Builds against the latest Dalamud, so this catches Dalamud changes that break the
+  # shims or the parity tests even when nothing here changed.
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
 
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
     env:
       DALAMUD_HOME: ${{ github.workspace }}/.dalamud
+      DALAMUD_ASSETS: ${{ github.workspace }}/.dalamud-assets
       LIBGL_ALWAYS_SOFTWARE: "1"
 
     steps:
@@ -24,23 +30,30 @@ jobs:
             pkg-config \
             libepoxy-dev \
             libegl-dev \
-            libgl1-mesa-dri \
-            fonts-noto-core
+            libgl1-mesa-dri
 
       - name: Setup .NET
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "10.0.x"
 
-      - name: Download Dalamud assemblies
+      - name: Download Dalamud
         run: |
           mkdir -p "$DALAMUD_HOME"
           curl -fsSL https://goatcorp.github.io/dalamud-distrib/latest.zip -o /tmp/dalamud.zip
           unzip -q /tmp/dalamud.zip -d "$DALAMUD_HOME"
           rm -f /tmp/dalamud.zip
+          echo "Dalamud $(cat "$DALAMUD_HOME/TEMP_gitver.txt" 2>/dev/null) at $(cat "$DALAMUD_HOME/commit_hash.txt")"
 
-      - name: Build native Linux cimgui.so
-        run: ./scripts/build-native.sh
+      - name: Download Dalamud's fonts
+        run: |
+          mkdir -p "$DALAMUD_ASSETS/UIRes"
+          for font in NotoSansCJKjp-Medium.otf FontAwesomeFreeSolid.otf Inconsolata-Regular.ttf; do
+            curl -fsSL "https://raw.githubusercontent.com/goatcorp/DalamudAssets/master/UIRes/$font" -o "$DALAMUD_ASSETS/UIRes/$font"
+          done
+
+      - name: Set up Dalamud source and native cimgui.so
+        run: ./scripts/setup.sh
 
       - name: Build solution
         run: dotnet build DalamudUiPreview.slnx -c Release
@@ -49,9 +62,10 @@ jobs:
         run: dotnet test tests/DalamudUiPreview.Tests/DalamudUiPreview.Tests.csproj -c Release --no-build
 
       - name: Render sample plugin scenes
-        run: dotnet run --project examples/SamplePluginPreview/SamplePluginPreview.csproj -c Release -- --out renders
+        run: dotnet run --project examples/SamplePluginPreview/SamplePluginPreview.csproj -c Release --no-build -- --out renders
 
       - name: Upload sample renders
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: sample-plugin-renders
